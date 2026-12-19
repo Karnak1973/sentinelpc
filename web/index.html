@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SentinelPC — Memoria, Procesos y Seguridad</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Header -->
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 2l7 4v6c0 5-3.5 9.5-7 10-3.5-.5-7-5-7-10V6l7-4z"/>
+            <path d="M9 12l2 2 4-4"/>
+          </svg>
+        </div>
+        <div>
+          <h1>SentinelPC</h1>
+          <p class="subtitle">Monitor de memoria, CPU, programas y seguridad heurística</p>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <span id="adminBadge" class="pill pill-muted" title="Ejecuta iniciar.bat como Administrador para inspeccionar todos los procesos y cerrar servicios protegidos.">
+          Comprobando permisos...
+        </span>
+
+        <label class="refresh-control">
+          <span>Auto</span>
+          <select id="autoRefreshSelect" aria-label="Intervalo de actualización automática">
+            <option value="0">Manual</option>
+            <option value="5">5 s</option>
+            <option value="10">10 s</option>
+          </select>
+        </label>
+
+        <button id="scanBtn" class="btn btn-primary" type="button">
+          <span class="btn-dot"></span>
+          Escanear ahora
+        </button>
+
+        <button id="telemetryTopBtn" class="btn btn-accent-outline" type="button">
+          Chequear métricas Windows
+        </button>
+
+        <button id="exportBtn" class="btn btn-secondary" type="button">
+          Exportar informe
+        </button>
+      </div>
+    </header>
+
+    <!-- Status Banner -->
+    <div id="statusBanner" class="status-banner hidden" role="status"></div>
+
+    <!-- KPI Cards -->
+    <section class="kpi-grid" aria-label="Resumen del sistema">
+      <article class="kpi-card">
+        <div class="kpi-label">Memoria RAM</div>
+        <div class="kpi-value" id="kpiRamPct">--%</div>
+        <div class="kpi-sub" id="kpiRamDetail">Esperando escaneo...</div>
+        <div class="progress-track">
+          <div class="progress-fill" id="kpiRamBar" style="width: 0%"></div>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">CPU y Ventiladores</div>
+        <div class="kpi-value-row">
+          <span class="kpi-value" id="kpiCpuPct">--%</span>
+          <span id="fanAlertPill" class="pill pill-danger hidden">Uso elevado</span>
+        </div>
+        <div class="kpi-sub" id="kpiCpuDetail">-- núcleos lógicos</div>
+        <div class="progress-track">
+          <div class="progress-fill" id="kpiCpuBar" style="width: 0%"></div>
+        </div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Programas / Procesos</div>
+        <div class="kpi-value" id="kpiProcCount">--</div>
+        <div class="kpi-sub" id="kpiAppCount">-- programas agrupados</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Alertas de Seguridad</div>
+        <div class="kpi-value" id="kpiAlertsCount">--</div>
+        <div class="kpi-sub" id="kpiAlertsDetail">0 sospechosos · 0 a revisar</div>
+      </article>
+
+      <article class="kpi-card">
+        <div class="kpi-label">Conexiones Externas</div>
+        <div class="kpi-value" id="kpiExtConns">--</div>
+        <div class="kpi-sub" id="kpiTotalConns">-- conexiones TCP totales</div>
+      </article>
+    </section>
+
+    <!-- Navigation Tabs -->
+    <nav class="tabs" role="tablist" aria-label="Secciones de SentinelPC">
+      <button class="tab active" role="tab" aria-selected="true" data-tab="memory" type="button">
+        1. Memoria y CPU
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="security" type="button">
+        2. Programas y Seguridad
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="network" type="button">
+        3. Conexiones Externas
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="startup" type="button">
+        4. Inicio de Windows
+      </button>
+      <button class="tab" role="tab" aria-selected="false" data-tab="telemetry" type="button">
+        5. Métricas y Telemetría
+      </button>
+    </nav>
+
+    <!-- TAB 1: Memoria y CPU -->
+    <section id="tab-memory" class="tab-panel active">
+      <div class="charts-grid">
+        <article class="card">
+          <div class="card-header">
+            <h2>Top consumidores de RAM</h2>
+            <span class="muted" id="topRamSubtitle">Qué archivos/programas ocupan más memoria</span>
+          </div>
+          <div id="ramBarsContainer" class="bar-chart"></div>
+        </article>
+
+        <article class="card">
+          <div class="card-header">
+            <h2>Top consumidores de CPU</h2>
+            <span class="muted">Posibles responsables del ruido de ventiladores</span>
+          </div>
+          <div id="cpuBarsContainer" class="bar-chart"></div>
+        </article>
+      </div>
+
+      <article class="card">
+        <div class="toolbar">
+          <div class="segmented" role="group" aria-label="Modo de vista">
+            <button id="viewGroupedBtn" class="seg-btn active" type="button">Agrupado por programa</button>
+            <button id="viewAllBtn" class="seg-btn" type="button">Todos los procesos (PID)</button>
+          </div>
+
+          <input
+            id="memorySearch"
+            class="input"
+            type="search"
+            placeholder="Buscar programa, PID o ruta..."
+            aria-label="Buscar programa, PID o ruta"
+          />
+
+          <select id="memorySort" class="input select-compact" aria-label="Ordenar por">
+            <option value="ram">Ordenar: Memoria RAM</option>
+            <option value="cpu">Ordenar: CPU %</option>
+            <option value="risk">Ordenar: Nivel de riesgo</option>
+            <option value="name">Ordenar: Nombre</option>
+          </select>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Programa / Proceso</th>
+                <th class="num">Memoria RAM</th>
+                <th class="num">CPU %</th>
+                <th class="num" id="colInstOrPid">Instancias</th>
+                <th>Firma digital</th>
+                <th>Riesgo</th>
+                <th>Ruta del ejecutable</th>
+              </tr>
+            </thead>
+            <tbody id="memoryTableBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 2: Programas y Seguridad -->
+    <section id="tab-security" class="tab-panel">
+      <article class="card defender-card">
+        <div class="defender-row">
+          <div>
+            <h2>Estado de Windows Defender</h2>
+            <p id="defenderSummary" class="muted">Pulsa "Comprobar Defender" para verificar la protección en tiempo real.</p>
+          </div>
+          <button id="refreshDefenderBtn" class="btn btn-secondary" type="button">Comprobar Defender</button>
+        </div>
+        <div id="defenderBadges" class="defender-badges"></div>
+      </article>
+
+      <article class="card">
+        <div class="toolbar toolbar-wrap">
+          <div class="chip-group" id="securityFilters">
+            <button class="chip active" data-filter="all" type="button">Todos</button>
+            <button class="chip" data-filter="flagged" type="button">Sospechosos y Revisar</button>
+            <button class="chip" data-filter="unsigned" type="button">Sin firma digital</button>
+            <button class="chip" data-filter="suspdir" type="button">Rutas temporales / AppData</button>
+            <button class="chip" data-filter="external" type="button">Con red externa</button>
+          </div>
+          <input
+            id="securitySearch"
+            class="input"
+            type="search"
+            placeholder="Filtrar por nombre o motivo..."
+            aria-label="Filtrar por nombre o motivo"
+          />
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Proceso</th>
+                <th class="num">PID</th>
+                <th>Riesgo</th>
+                <th class="num">Score</th>
+                <th>Firma</th>
+                <th>Motivos / Señales detectadas</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody id="securityTableBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 3: Conexiones Externas -->
+    <section id="tab-network" class="tab-panel">
+      <article class="card">
+        <div class="toolbar">
+          <div class="segmented">
+            <button id="connExternalBtn" class="seg-btn active" type="button">Solo externas (Internet)</button>
+            <button id="connAllBtn" class="seg-btn" type="button">Locales y Escucha</button>
+          </div>
+          <input
+            id="networkSearch"
+            class="input"
+            type="search"
+            placeholder="Filtrar por proceso, IP o puerto..."
+            aria-label="Filtrar conexiones"
+          />
+          <span class="muted" id="networkCountLabel">0 conexiones</span>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Proceso</th>
+                <th class="num">PID</th>
+                <th>Dirección local</th>
+                <th>Dirección remota</th>
+                <th>Estado</th>
+                <th>Tipo</th>
+                <th>Riesgo</th>
+              </tr>
+            </thead>
+            <tbody id="networkTableBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 4: Inicio de Windows -->
+    <section id="tab-startup" class="tab-panel">
+      <article class="card">
+        <div class="card-header">
+          <h2>Programas configurados al iniciar Windows</h2>
+          <span class="muted">Entradas del Registro (Run / RunOnce) y carpetas de Inicio</span>
+        </div>
+        <div id="startupWarnings" class="warning-box hidden"></div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Nombre</th>
+                <th>Origen</th>
+                <th>Estado</th>
+                <th>Comando / Ruta</th>
+              </tr>
+            </thead>
+            <tbody id="startupTableBody"></tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <!-- TAB 5: Métricas y Telemetría de Windows -->
+    <section id="tab-telemetry" class="tab-panel">
+      <article class="card telemetry-header-card">
+        <div class="defender-row">
+          <div>
+            <h2>Métricas, telemetría y llamadas externas de Windows</h2>
+            <p id="telemetrySummaryText" class="muted">
+              Pulsa "Chequear métricas Windows" para analizar qué envía datos al exterior, con qué frecuencia y qué métricas puedes desactivar sin afectar al sistema.
+            </p>
+          </div>
+          <div class="btn-row">
+            <button id="recheckTelemetryBtn" class="btn btn-secondary" type="button">Reanalizar métricas</button>
+            <button id="disableRecommendedBtn" class="btn btn-danger" type="button" disabled>
+              Desactivar recomendadas
+            </button>
+          </div>
+        </div>
+        <div id="telemetryStatsRow" class="defender-badges"></div>
+        <div id="telemetryWarnings" class="warning-box hidden" style="margin-top:12px;margin-bottom:0"></div>
+      </article>
+
+      <article class="card">
+        <div class="card-header">
+          <h2>Programas que llaman a servidores externos y por qué</h2>
+          <span class="muted" id="callersSubtitle">Frecuencia calculada a partir de los escaneos realizados en esta sesión</span>
+        </div>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Programa</th>
+                <th>Categoría</th>
+                <th class="num">Conex. ext.</th>
+                <th>Frecuencia</th>
+                <th>IPs / Puertos</th>
+                <th>Por qué hace estas llamadas</th>
+                <th>Acción</th>
+              </tr>
+            </thead>
+            <tbody id="callersTableBody">
+              <tr><td colspan="7" class="muted">Aún no se ha ejecutado el chequeo de métricas.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+
+      <article class="card">
+        <div class="toolbar toolbar-wrap">
+          <div class="chip-group" id="telemetryFilters">
+            <button class="chip active" data-tfilter="all" type="button">Todas</button>
+            <button class="chip" data-tfilter="active" type="button">Activas (se pueden quitar)</button>
+            <button class="chip" data-tfilter="recommended" type="button">Recomendadas para quitar</button>
+            <button class="chip" data-tfilter="service" type="button">Servicios</button>
+            <button class="chip" data-tfilter="registry" type="button">Registro / Privacidad</button>
+            <button class="chip" data-tfilter="task" type="button">Tareas programadas</button>
+          </div>
+          <span class="muted">Todos los cambios son reversibles (puedes restaurarlos).</span>
+        </div>
+
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th>Métrica / Componente</th>
+                <th>Tipo</th>
+                <th>Estado</th>
+                <th>Recomendación</th>
+                <th>Qué hace y si aporta al sistema</th>
+                <th>Acción</th>
+              </tr>
+            </thead>
+            <tbody id="telemetryItemsBody">
+              <tr><td colspan="6" class="muted">Pulsa "Chequear métricas Windows" para cargar la lista.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </article>
+    </section>
+
+    <footer class="footer">
+      <p>
+        SentinelPC es un inspector de diagnóstico y seguridad heurística que funciona 100% en local.
+        No sustituye a Windows Defender ni a un antivirus actualizado; úsalo junto a ellos para investigar consumos altos y procesos sospechosos.
+      </p>
+      <p id="lastScanLabel" class="muted">Sin escaneos realizados todavía.</p>
+    </footer>
+  </div>
+
+  <!-- Slide-over Detail Drawer -->
+  <div id="drawerBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="detailDrawer" class="drawer hidden" aria-label="Detalles del proceso">
+    <div class="drawer-header">
+      <div>
+        <h2 id="drawerTitle">Proceso</h2>
+        <p id="drawerSubtitle" class="muted"></p>
+      </div>
+      <button id="drawerCloseBtn" class="icon-btn" type="button" aria-label="Cerrar detalles">&times;</button>
+    </div>
+
+    <div class="drawer-body">
+      <div class="detail-grid" id="drawerMetrics"></div>
+
+      <div class="drawer-section">
+        <h3>Ruta del ejecutable</h3>
+        <div id="drawerPath" class="mono-box">No disponible</div>
+      </div>
+
+      <div class="drawer-section">
+        <h3>Firma digital</h3>
+        <div id="drawerSignature" class="mono-box">Desconocida</div>
+      </div>
+
+      <div class="drawer-section">
+        <h3>Análisis heurístico</h3>
+        <ul id="drawerReasons" class="reasons-list"></ul>
+      </div>
+
+      <div class="drawer-section">
+        <h3>Conexiones TCP del proceso</h3>
+        <div id="drawerConnections" class="drawer-conns"></div>
+      </div>
+
+      <div class="drawer-section">
+        <h3>Inspección de archivo (SHA-256 y VirusTotal)</h3>
+        <div id="drawerFileResult" class="file-result hidden"></div>
+      </div>
+
+      <div class="drawer-actions">
+        <button id="inspectFileBtn" class="btn btn-primary" type="button">
+          Calcular SHA-256 y comprobar en VirusTotal
+        </button>
+        <button id="openLocationBtn" class="btn btn-secondary" type="button">
+          Abrir carpeta del archivo
+        </button>
+        <button id="terminateBtn" class="btn btn-danger" type="button">
+          Finalizar proceso
+        </button>
+      </div>
+    </div>
+  </aside>
+
+  <!-- Slide-over Caller Investigation Drawer -->
+  <div id="invBackdrop" class="drawer-backdrop hidden"></div>
+  <aside id="invDrawer" class="drawer drawer-wide hidden" aria-label="Investigación de llamadas externas">
+    <div class="drawer-header">
+      <div>
+        <h2 id="invTitle">Investigar programa</h2>
+        <p id="invSubtitle" class="muted">¿Quién lo usa, por qué y a quién informa?</p>
+      </div>
+      <button id="invCloseBtn" class="icon-btn" type="button" aria-label="Cerrar investigación">&times;</button>
+    </div>
+
+    <div class="drawer-body" id="invBody">
+      <div class="muted">Cargando análisis...</div>
+    </div>
+  </aside>
+
+  <!-- Toast Container -->
+  <div id="toast" class="toast hidden" role="alert"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
